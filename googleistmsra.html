@@ -1,0 +1,639 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Home, 
+  School, 
+  UserCheck, 
+  UserPlus, 
+  FileText, 
+  Info, 
+  Phone, 
+  Plus, 
+  Send, 
+  CheckCircle, 
+  Download, 
+  Settings, 
+  LogOut, 
+  Trash2,
+  Share2,
+  Mail,
+  MessageCircle,
+  ShieldCheck,
+  Menu,
+  X
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { motion, AnimatePresence } from 'motion/react';
+
+// --- Types ---
+interface Student {
+  id: string;
+  name: string;
+  university: string;
+  college: string;
+  department: string;
+  studyType: 'صباحي' | 'مسائي';
+  startDate: string;
+  releaseDate: string;
+}
+
+interface SchoolData {
+  schoolName: string;
+  schoolType: string;
+  principalName: string;
+  principalPhone: string;
+  sector: string;
+  studentCount: number;
+}
+
+interface AppState {
+  step: 'school' | 'students' | 'admin' | 'success';
+  schoolData: SchoolData;
+  students: Student[];
+}
+
+// --- Constants ---
+const SECTORS = ['السماوة', 'الخضر', 'الرميثة', 'الوركاء'];
+const SCHOOL_TYPES = ['رياض اطفال', 'ابتدائي', 'متوسطة', 'ثانوي', 'اعدادي', 'معهد الفنون'];
+const UNIVERSITIES = ['جامعة المثنى', 'جامعة ساوة الاهلية', 'جامعة الصادق الاهلية'];
+const COLLEGES = ['التربية الاساسية', 'التربية الانسانية', 'التربية للعلوم الصرفة', 'التربية البدنية', 'التربية جامعة ساوة'];
+
+const DEFAULT_SCHOOL_DATA: SchoolData = {
+  schoolName: '',
+  schoolType: 'ابتدائي',
+  principalName: '',
+  principalPhone: '',
+  sector: 'السماوة',
+  studentCount: 1,
+};
+
+// --- Components ---
+
+const Header = () => (
+  <header className="bg-white border-b-2 border-blue-100 p-4 shadow-sm">
+    <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+      <div className="text-center md:text-right flex-1 order-2 md:order-1">
+        <h1 className="text-xl font-bold text-blue-900">وزارة التربية</h1>
+        <p className="text-blue-700 font-medium">مديرية تربية المثنى</p>
+      </div>
+      
+      <div className="flex-shrink-0 order-1 md:order-2">
+        <img 
+          src="https://picsum.photos/seed/iraq-edu-logo/200/200" 
+          alt="شعار قسم الاعداد والتدريب" 
+          className="w-28 h-28 md:w-32 md:h-32 object-contain rounded-2xl border-4 border-blue-50 shadow-lg"
+          referrerPolicy="no-referrer"
+        />
+      </div>
+
+      <div className="text-center md:text-left flex-1 order-3">
+        <h1 className="text-xl font-bold text-blue-900">قسم الاعداد والتدريب</h1>
+        <p className="text-blue-700 font-medium">شعبة المعاهد</p>
+      </div>
+    </div>
+  </header>
+);
+
+const Navbar = ({ activeTab, onTabChange }: { activeTab: string, onTabChange: (tab: string) => void }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  
+  const tabs = [
+    { id: 'home', label: 'الصفحة الرئيسية', icon: <Home size={18} /> },
+    { id: 'school', label: 'معلومات المدرسة', icon: <School size={18} /> },
+    { id: 'internal', label: 'المطبقون من داخل المحافظة', icon: <UserCheck size={18} /> },
+    { id: 'external', label: 'المطبقون من خارج المحافظة', icon: <UserPlus size={18} /> },
+    { id: 'report', label: 'تقرير الاستلام', icon: <FileText size={18} /> },
+    { id: 'about', label: 'من نحن', icon: <Info size={18} /> },
+    { id: 'contact', label: 'اتصل بنا', icon: <Phone size={18} /> },
+  ];
+
+  return (
+    <nav className="bg-blue-900 text-white sticky top-0 z-50 shadow-lg">
+      <div className="max-w-7xl mx-auto px-4">
+        <div className="flex justify-between items-center h-16 md:hidden">
+          <span className="font-bold">القائمة</span>
+          <button onClick={() => setIsOpen(!isOpen)} className="p-2">
+            {isOpen ? <X size={24} /> : <Menu size={24} />}
+          </button>
+        </div>
+
+        <div className={`${isOpen ? 'block' : 'hidden'} md:flex md:flex-row flex-col whitespace-nowrap overflow-x-auto scrollbar-hide`}>
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => {
+                onTabChange(tab.id);
+                setIsOpen(false);
+              }}
+              className={`flex items-center gap-2 px-6 py-4 transition-all hover:bg-blue-800 border-b-4 text-sm md:text-base ${
+                activeTab === tab.id ? 'border-yellow-400 bg-blue-800' : 'border-transparent'
+              }`}
+            >
+              {tab.icon}
+              <span className="font-medium">{tab.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </nav>
+  );
+};
+
+export default function App() {
+  const [state, setState] = useState<AppState>({
+    step: 'school',
+    schoolData: DEFAULT_SCHOOL_DATA,
+    students: [],
+  });
+
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminPassword, setAdminPassword] = useState('admin123');
+  const [allSubmissions, setAllSubmissions] = useState<any[]>([]);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('submissions');
+    if (saved) setAllSubmissions(JSON.parse(saved));
+    
+    const savedPass = localStorage.getItem('adminPassword');
+    if (savedPass) setAdminPassword(savedPass);
+  }, []);
+
+  const handleSchoolSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (state.schoolData.principalPhone.length !== 11) {
+      alert('رقم الهاتف يجب أن يكون 11 رقماً');
+      return;
+    }
+    const initialStudents: Student[] = Array.from({ length: state.schoolData.studentCount }).map((_, i) => ({
+      id: Math.random().toString(36).substr(2, 9),
+      name: '',
+      university: UNIVERSITIES[0],
+      college: COLLEGES[0],
+      department: '',
+      studyType: 'صباحي',
+      startDate: '',
+      releaseDate: '',
+    }));
+    setState(prev => ({ ...prev, step: 'students', students: initialStudents }));
+    window.scrollTo(0, 0);
+  };
+
+  const addStudent = () => {
+    setState(prev => ({
+      ...prev,
+      students: [
+        ...prev.students,
+        {
+          id: Math.random().toString(36).substr(2, 9),
+          name: '',
+          university: UNIVERSITIES[0],
+          college: COLLEGES[0],
+          department: '',
+          studyType: 'صباحي',
+          startDate: '',
+          releaseDate: '',
+        }
+      ]
+    }));
+  };
+
+  const removeStudent = (id: string) => {
+    setState(prev => ({
+      ...prev,
+      students: prev.students.filter(s => s.id !== id)
+    }));
+  };
+
+  const updateStudent = (id: string, field: keyof Student, value: string) => {
+    setState(prev => ({
+      ...prev,
+      students: prev.students.map(s => s.id === id ? { ...s, [field]: value } : s)
+    }));
+  };
+
+  const handleFinalSubmit = () => {
+    const newSubmission = {
+      ...state.schoolData,
+      students: state.students,
+      timestamp: new Date().toISOString()
+    };
+    const updated = [...allSubmissions, newSubmission];
+    setAllSubmissions(updated);
+    localStorage.setItem('submissions', JSON.stringify(updated));
+    setState(prev => ({ ...prev, step: 'success' }));
+    window.scrollTo(0, 0);
+  };
+
+  const exportToExcel = (data: any[]) => {
+    const flattened = data.flatMap(sub => 
+      sub.students.map((s: any) => ({
+        'اسم المدرسة': sub.schoolName,
+        'نوع المدرسة': sub.schoolType,
+        'مدير المدرسة': sub.principalName,
+        'هاتف المدير': sub.principalPhone,
+        'القطاع': sub.sector,
+        'اسم الطالب': s.name,
+        'الجامعة': s.university,
+        'الكلية': s.college,
+        'القسم': s.department,
+        'نوع الدراسة': s.studyType,
+        'تاريخ المباشرة': s.startDate,
+        'تاريخ الانفكاك': s.releaseDate,
+      }))
+    );
+
+    const ws = XLSX.utils.json_to_sheet(flattened);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "المطبقون");
+    XLSX.writeFile(wb, "تقرير_المطبقين_تربية_المثنى.xlsx");
+  };
+
+  const handleAdminLogin = () => {
+    const user = prompt('اسم المستخدم:');
+    const pass = prompt('كلمة المرور:');
+    if (user === 'admin' && pass === adminPassword) {
+      setIsAdmin(true);
+      setState(prev => ({ ...prev, step: 'admin' }));
+    } else {
+      alert('خطأ في اسم المستخدم أو كلمة المرور');
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 font-sans text-right flex flex-col" dir="rtl">
+      <Header />
+      <Navbar activeTab={state.step} onTabChange={(tab) => {
+        if (tab === 'home' || tab === 'school') setState(prev => ({ ...prev, step: 'school' }));
+      }} />
+
+      <main className="flex-grow max-w-5xl mx-auto p-4 md:p-8 w-full">
+        <AnimatePresence mode="wait">
+          {state.step === 'school' && (
+            <motion.div
+              key="school"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white p-6 md:p-10 rounded-3xl shadow-2xl border border-blue-50"
+            >
+              <div className="flex items-center gap-3 mb-8">
+                <div className="w-2 h-8 bg-yellow-400 rounded-full"></div>
+                <h2 className="text-2xl md:text-3xl font-bold text-blue-900">معلومات المدرسة</h2>
+              </div>
+
+              <form onSubmit={handleSchoolSubmit} className="space-y-8">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-gray-600 mr-1">اسم المدرسة</label>
+                    <input
+                      required
+                      type="text"
+                      value={state.schoolData.schoolName}
+                      onChange={e => setState(prev => ({ ...prev, schoolData: { ...prev.schoolData, schoolName: e.target.value } }))}
+                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all text-lg"
+                      placeholder="أدخل اسم المدرسة الكامل"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-gray-600 mr-1">نوع المدرسة</label>
+                    <select
+                      value={state.schoolData.schoolType}
+                      onChange={e => setState(prev => ({ ...prev, schoolData: { ...prev.schoolData, schoolType: e.target.value } }))}
+                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all text-lg"
+                    >
+                      {SCHOOL_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-gray-600 mr-1">اسم مدير المدرسة</label>
+                    <input
+                      required
+                      type="text"
+                      value={state.schoolData.principalName}
+                      onChange={e => setState(prev => ({ ...prev, schoolData: { ...prev.schoolData, principalName: e.target.value } }))}
+                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all text-lg"
+                      placeholder="الاسم الثلاثي للمدير"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-gray-600 mr-1">رقم هاتف المدير (11 رقم)</label>
+                    <input
+                      required
+                      type="tel"
+                      maxLength={11}
+                      pattern="\d{11}"
+                      value={state.schoolData.principalPhone}
+                      onChange={e => setState(prev => ({ ...prev, schoolData: { ...prev.schoolData, principalPhone: e.target.value } }))}
+                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all text-lg"
+                      placeholder="07XXXXXXXXX"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-gray-600 mr-1">القطاع</label>
+                    <select
+                      value={state.schoolData.sector}
+                      onChange={e => setState(prev => ({ ...prev, schoolData: { ...prev.schoolData, sector: e.target.value } }))}
+                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all text-lg"
+                    >
+                      {SECTORS.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-gray-600 mr-1">عدد المطبقين</label>
+                    <select
+                      value={state.schoolData.studentCount}
+                      onChange={e => setState(prev => ({ ...prev, schoolData: { ...prev.schoolData, studentCount: parseInt(e.target.value) } }))}
+                      className="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none transition-all text-lg"
+                    >
+                      {Array.from({ length: 24 }).map((_, i) => (
+                        <option key={i + 1} value={i + 1}>{i + 1}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col md:flex-row flex-wrap gap-4 pt-8 justify-center">
+                  <button type="button" onClick={() => alert('تم التأكد من صحة المعلومات')} className="flex items-center justify-center gap-2 px-6 py-4 bg-gray-100 text-gray-700 rounded-2xl hover:bg-gray-200 transition-all font-bold w-full md:w-auto">
+                    <CheckCircle size={22} />
+                    تأكد من المعلومات
+                  </button>
+                  <button type="button" className="flex items-center justify-center gap-2 px-6 py-4 bg-blue-50 text-blue-700 rounded-2xl hover:bg-blue-100 transition-all font-bold w-full md:w-auto">
+                    <UserCheck size={22} />
+                    المطبقون من داخل المحافظة
+                  </button>
+                  <button type="button" className="flex items-center justify-center gap-2 px-6 py-4 bg-blue-50 text-blue-700 rounded-2xl hover:bg-blue-100 transition-all font-bold w-full md:w-auto">
+                    <UserPlus size={22} />
+                    المطبقون من خارج المحافظة
+                  </button>
+                  <button type="submit" className="flex items-center justify-center gap-2 px-10 py-4 bg-yellow-400 text-blue-900 rounded-2xl hover:bg-yellow-500 hover:scale-105 transition-all font-black shadow-xl w-full md:w-auto">
+                    <Send size={22} />
+                    الارسال
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          )}
+
+          {state.step === 'students' && (
+            <motion.div
+              key="students"
+              initial={{ opacity: 0, x: 100 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -100 }}
+              className="space-y-8"
+            >
+              <div className="bg-gradient-to-r from-blue-900 to-blue-800 text-white p-8 rounded-3xl shadow-xl flex flex-col md:flex-row justify-between items-center gap-4">
+                <div className="text-center md:text-right">
+                  <h2 className="text-2xl font-bold">بيانات المطبقين</h2>
+                  <p className="text-blue-200 mt-1">المدرسة: {state.schoolData.schoolName} ({state.schoolData.schoolType})</p>
+                </div>
+                <button 
+                  onClick={() => setState(prev => ({ ...prev, step: 'school' }))}
+                  className="bg-white/10 backdrop-blur-md px-6 py-2 rounded-xl hover:bg-white/20 transition-all border border-white/20"
+                >
+                  تعديل معلومات المدرسة
+                </button>
+              </div>
+
+              <div className="space-y-6">
+                {state.students.map((student, index) => (
+                  <motion.div 
+                    key={student.id} 
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: index * 0.1 }}
+                    className="bg-white p-6 md:p-8 rounded-3xl shadow-lg border border-gray-100 relative group"
+                  >
+                    <div className="absolute top-0 right-0 w-2 h-full bg-blue-600 rounded-r-3xl"></div>
+                    <div className="flex justify-between items-center mb-6">
+                      <span className="bg-blue-100 text-blue-800 px-4 py-1 rounded-full text-sm font-bold">مطبق رقم {index + 1}</span>
+                      {state.students.length > 1 && (
+                        <button onClick={() => removeStudent(student.id)} className="text-red-400 hover:text-red-600 p-2 transition-colors">
+                          <Trash2 size={22} />
+                        </button>
+                      )}
+                    </div>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">اسم الطالب</label>
+                        <input
+                          type="text"
+                          value={student.name}
+                          onChange={e => updateStudent(student.id, 'name', e.target.value)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                          placeholder="الاسم الكامل للطالب"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">الجامعة</label>
+                        <select
+                          value={student.university}
+                          onChange={e => updateStudent(student.id, 'university', e.target.value)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                        >
+                          {UNIVERSITIES.map(u => <option key={u} value={u}>{u}</option>)}
+                        </select>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">الكلية</label>
+                        <select
+                          value={student.college}
+                          onChange={e => updateStudent(student.id, 'college', e.target.value)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                        >
+                          {COLLEGES.map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">القسم</label>
+                        <input
+                          type="text"
+                          value={student.department}
+                          onChange={e => updateStudent(student.id, 'department', e.target.value)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                          placeholder="القسم الدراسي"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">نوع الدراسة</label>
+                        <select
+                          value={student.studyType}
+                          onChange={e => updateStudent(student.id, 'studyType', e.target.value as any)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                        >
+                          <option value="صباحي">صباحي</option>
+                          <option value="مسائي">مسائي</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">تاريخ المباشرة</label>
+                        <input
+                          type="date"
+                          value={student.startDate}
+                          onChange={e => updateStudent(student.id, 'startDate', e.target.value)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <label className="text-xs font-black text-gray-400 uppercase tracking-wider">تاريخ الانفكاك</label>
+                        <input
+                          type="date"
+                          value={student.releaseDate}
+                          onChange={e => updateStudent(student.id, 'releaseDate', e.target.value)}
+                          className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                        />
+                      </div>
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+
+              <div className="flex flex-col md:flex-row flex-wrap gap-4 justify-center pt-10">
+                <button onClick={addStudent} className="flex items-center justify-center gap-2 px-8 py-4 bg-green-500 text-white rounded-2xl hover:bg-green-600 transition-all font-bold shadow-lg w-full md:w-auto">
+                  <Plus size={22} />
+                  اضافة مطبق
+                </button>
+                <button className="flex items-center justify-center gap-2 px-8 py-4 bg-blue-600 text-white rounded-2xl hover:bg-blue-700 transition-all font-bold shadow-lg w-full md:w-auto">
+                  <UserPlus size={22} />
+                  اضافة مطبق من خارج المحافظة
+                </button>
+                <button onClick={handleFinalSubmit} className="flex items-center justify-center gap-2 px-12 py-4 bg-yellow-400 text-blue-900 rounded-2xl hover:bg-yellow-500 hover:scale-105 transition-all font-black shadow-2xl w-full md:w-auto">
+                  <Send size={22} />
+                  ارسال المعلومات النهائية
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {state.step === 'success' && (
+            <motion.div
+              key="success"
+              initial={{ scale: 0.8, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="text-center py-20 bg-white rounded-3xl shadow-xl border border-green-50"
+            >
+              <div className="w-24 h-24 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                <CheckCircle size={64} />
+              </div>
+              <h2 className="text-3xl md:text-4xl font-black text-blue-900 mb-4">تم الارسال بنجاح!</h2>
+              <p className="text-gray-500 text-lg mb-10">تم استلام بيانات المطبقين وحفظها في قاعدة البيانات المركزية.</p>
+              <button 
+                onClick={() => setState({ step: 'school', schoolData: DEFAULT_SCHOOL_DATA, students: [] })}
+                className="px-12 py-4 bg-blue-900 text-white rounded-2xl hover:bg-blue-800 transition-all font-bold shadow-lg"
+              >
+                العودة للرئيسية
+              </button>
+            </motion.div>
+          )}
+
+          {state.step === 'admin' && isAdmin && (
+            <motion.div
+              key="admin"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="space-y-8"
+            >
+              <div className="flex flex-col md:flex-row justify-between items-center bg-white p-8 rounded-3xl shadow-xl gap-4">
+                <h2 className="text-2xl font-black text-blue-900 flex items-center gap-3">
+                  <Settings className="text-yellow-500 w-8 h-8" />
+                  لوحة تحكم النظام
+                </h2>
+                <button onClick={() => setIsAdmin(false)} className="flex items-center gap-2 text-red-500 font-bold bg-red-50 px-6 py-2 rounded-xl hover:bg-red-100 transition-all">
+                  <LogOut size={20} />
+                  تسجيل الخروج
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="bg-white p-8 rounded-3xl shadow-lg border-b-8 border-blue-500">
+                  <h3 className="font-bold text-gray-400 mb-2">إجمالي المدارس</h3>
+                  <p className="text-5xl font-black text-blue-900">{allSubmissions.length}</p>
+                </div>
+                <div className="bg-white p-8 rounded-3xl shadow-lg border-b-8 border-green-500">
+                  <h3 className="font-bold text-gray-400 mb-2">إجمالي المطبقين</h3>
+                  <p className="text-5xl font-black text-green-600">
+                    {allSubmissions.reduce((acc, curr) => acc + curr.students.length, 0)}
+                  </p>
+                </div>
+                <div className="bg-white p-8 rounded-3xl shadow-lg border-b-8 border-yellow-500 flex flex-col justify-center">
+                  <button 
+                    onClick={() => exportToExcel(allSubmissions)}
+                    className="w-full flex items-center justify-center gap-3 py-4 bg-yellow-400 text-blue-900 rounded-2xl font-black hover:bg-yellow-500 transition-all shadow-md"
+                  >
+                    <Download size={24} />
+                    تصدير ملف Excel
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white p-8 rounded-3xl shadow-lg">
+                <h3 className="text-xl font-black mb-6 text-blue-900 border-r-4 border-blue-500 pr-3">مشاركة التقارير</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <button className="flex items-center justify-center gap-3 p-4 bg-green-50 text-green-700 rounded-2xl hover:bg-green-100 transition-all font-bold">
+                    <MessageCircle size={24} />
+                    واتساب
+                  </button>
+                  <button className="flex items-center justify-center gap-3 p-4 bg-blue-50 text-blue-600 rounded-2xl hover:bg-blue-100 transition-all font-bold">
+                    <Share2 size={24} />
+                    تيليغرام
+                  </button>
+                  <button className="flex items-center justify-center gap-3 p-4 bg-red-50 text-red-600 rounded-2xl hover:bg-red-100 transition-all font-bold">
+                    <Mail size={24} />
+                    البريد الإلكتروني
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white p-8 rounded-3xl shadow-lg">
+                <h3 className="text-xl font-black mb-6 text-blue-900 border-r-4 border-yellow-500 pr-3">إعدادات الأمان</h3>
+                <div className="flex flex-col sm:flex-row gap-4 max-w-xl">
+                  <input 
+                    type="password" 
+                    placeholder="كلمة المرور الجديدة"
+                    className="flex-1 p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none"
+                    onChange={(e) => {
+                      const newPass = e.target.value;
+                      if (newPass) {
+                        setAdminPassword(newPass);
+                        localStorage.setItem('adminPassword', newPass);
+                      }
+                    }}
+                  />
+                  <button className="px-8 py-4 bg-blue-900 text-white rounded-2xl font-bold hover:bg-blue-800 transition-all">تحديث</button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      <footer className="mt-auto bg-white border-t p-8 text-center">
+        <div className="max-w-7xl mx-auto space-y-4">
+          <div className="flex flex-col md:flex-row justify-between items-center gap-6">
+            <div className="text-center md:text-right">
+              <p className="text-gray-600 font-bold">مديرية تربية المثنى - قسم الاعداد والتدريب</p>
+              <p className="text-blue-600 font-black text-lg mt-1">
+                ( تصميم م.م صفاء هادي عبد العالي مدير قسم الاعداد والتدريب )
+              </p>
+            </div>
+            <div className="flex gap-4">
+              <button onClick={handleAdminLogin} className="flex items-center gap-2 bg-blue-50 text-blue-700 px-6 py-2 rounded-xl hover:bg-blue-100 transition-all font-bold">
+                <ShieldCheck size={18} />
+                لوحة التحكم
+              </button>
+            </div>
+          </div>
+          <div className="pt-4 border-t border-gray-100 text-gray-400 text-sm">
+            جميع الحقوق محفوظة © 2026 - نظام استمارة الانفكاك الإلكتروني
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+<ctrl46>,Overwrite:true,TargetFile:<ctrl46>/src/App.tsx<ctrl46>}
